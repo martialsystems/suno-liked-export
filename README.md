@@ -1,4 +1,4 @@
-# Suno liked tracks bulk download tool
+# Suno "liked" tracks bulk download tool
 
 <p align="right">
   <a href="https://ko-fi.com/martialgames"><img src="https://img.shields.io/badge/Donate-Ko--fi-ff5e5b?style=flat-square&logo=ko-fi&logoColor=white" alt="Donate on Ko-fi" /></a>
