@@ -32,7 +32,7 @@ macOS with Homebrew:
 
 ```bash
 brew install python@3.12
-git clone https://github.com/ile1/suno-liked-export.git
+git clone https://github.com/martialsystems/suno-liked-export.git
 cd suno-liked-export
 /opt/homebrew/bin/python3.12 -m venv .venv
 source .venv/bin/activate
