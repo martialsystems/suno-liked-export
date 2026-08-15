@@ -1,0 +1,10 @@
+.venv/
+.profile/
+state/
+Liked/
+library/
+__pycache__/
+*.pyc
+.DS_Store
+*.part
+*.log
