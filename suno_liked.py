@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Martial Systems LLC. All rights reserved.
 """Export liked clips from one private Suno workspace as flat MP3s.
 
 Personal backup of your own account. Not affiliated with Suno.

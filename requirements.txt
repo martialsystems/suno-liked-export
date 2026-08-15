@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Martial Systems LLC. All rights reserved.
 # Playwright >= 1.50 is incompatible with Camoufox's Firefox build
 # https://github.com/daijro/camoufox/discussions/230
 camoufox[geoip]>=0.4.11

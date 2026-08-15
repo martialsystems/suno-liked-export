@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Martial Systems LLC. All rights reserved.
 """Offline tests for suno-liked-export. No Camoufox, no network."""
 
 from __future__ import annotations
