@@ -96,6 +96,13 @@ def load_json(path: Path, default: Any) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def page_index(value: Any, default: int = 1) -> int:
+    """Parse a page index. None uses default; 0 is kept (0-based feeds)."""
+    if value is None:
+        return default
+    return int(value)
+
+
 def parse_workspace_arg(raw: str) -> str:
     text = (raw or "").strip()
     if not text:
@@ -892,7 +899,7 @@ def _cmd_probe_body(args, paths: dict[str, Path], profile: Path, workspace_id: s
         ):
             tracks = {t["id"]: t for t in ck["tracks"]}
             strategy_name = ck["strategy"]
-            start_page = int(ck.get("next_page") or 1)
+            start_page = page_index(ck.get("next_page"))
             log(f"Resuming checkpoint: {len(tracks)} tracks, strategy={strategy_name}, page={start_page}")
             builder = all_named_builders().get(strategy_name)
             if builder is None:
@@ -904,7 +911,7 @@ def _cmd_probe_body(args, paths: dict[str, Path], profile: Path, workspace_id: s
         if builder is None:
             choice = choose_strategy(page, catcher, host, workspace_id)
             trials_public = choice["trials"]
-            start_page = int(choice.get("start_page") or 1)
+            start_page = page_index(choice.get("start_page"))
             if choice["builder"] is None:
                 log("Liked-filter strategies returned nothing. Sweeping unfiltered (liked flags only).")
                 builders = all_named_builders()

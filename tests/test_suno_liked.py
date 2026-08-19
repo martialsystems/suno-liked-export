@@ -59,6 +59,28 @@ class ParseWorkspaceTests(unittest.TestCase):
         )
 
 
+class PageIndexTests(unittest.TestCase):
+    def test_keeps_zero(self):
+        self.assertEqual(sl.page_index(0), 0)
+        self.assertEqual(sl.page_index("0"), 0)
+
+    def test_none_uses_default(self):
+        self.assertEqual(sl.page_index(None), 1)
+        self.assertEqual(sl.page_index(None, 2), 2)
+        self.assertEqual(sl.page_index({}.get("next_page")), 1)
+        self.assertEqual(sl.page_index({}.get("start_page")), 1)
+
+    def test_positive(self):
+        self.assertEqual(sl.page_index(3), 3)
+        self.assertEqual(sl.page_index("4"), 4)
+
+    def test_checkpoint_and_choice_resume_zero(self):
+        ck = {"next_page": 0, "strategy": "feed_v2_is_liked", "tracks": [{"id": "a"}]}
+        choice = {"start_page": 0, "builder": object(), "name": "feed_v2_is_liked"}
+        self.assertEqual(sl.page_index(ck.get("next_page")), 0)
+        self.assertEqual(sl.page_index(choice.get("start_page")), 0)
+
+
 class StrategyPickTests(unittest.TestCase):
     def test_main_uses_feed(self):
         names = [n for n, _ in sl.strategies_for("main")]
