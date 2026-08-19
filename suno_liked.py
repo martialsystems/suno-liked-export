@@ -39,6 +39,9 @@ API_HOSTS = (
 TOKEN_MAX_AGE_S = 45
 MAX_PAGES = 500
 PAGE_SIZE = 50
+CLEAN_PROBE_STOPS = frozenset(
+    {"empty_page", "has_more_false", "no_new_ids", "repeated_page"}
+)
 PAGE_DELAY_S = 1.0
 DOWNLOAD_DELAY_S = 3.0
 TINY_BYTES = 50 * 1024
@@ -101,6 +104,30 @@ def page_index(value: Any, default: int = 1) -> int:
     if value is None:
         return default
     return int(value)
+
+
+def resolve_probe_workspace(
+    cli_workspace: str | None,
+    url_wid: str | None,
+    wait_workspace: bool,
+) -> tuple[str | None, str]:
+    """Pick a library source. Default is main; never auto-pick a named workspace."""
+    if cli_workspace:
+        return cli_workspace, "cli"
+    if url_wid:
+        return url_wid, "url"
+    if wait_workspace:
+        return None, "wait"
+    return "main", "default"
+
+
+def probe_exit_code(stopped: str | None, gap: int) -> int:
+    """0 only on a clean stop with |gap| below one page."""
+    if stopped not in CLEAN_PROBE_STOPS:
+        return 3
+    if abs(gap) >= PAGE_SIZE:
+        return 3
+    return 0
 
 
 def parse_workspace_arg(raw: str) -> str:
@@ -477,11 +504,11 @@ def wait_for_workspace_id(page, catcher: TokenCatcher, host: str, listed: list[d
         if now - last_refresh >= 20:
             last_refresh = now
             workspaces = list_workspaces(page, catcher, host)
-            if len(workspaces) == 1:
-                log(f"Workspace list now has one entry: {workspaces[0]['id']}")
-                return workspaces[0]["id"], workspaces
             if workspaces:
-                log(f"Workspace list now has {len(workspaces)} entries; still need you to open one.")
+                log(
+                    f"Workspace list now has {len(workspaces)} entries; "
+                    "still need you to open one (will not auto-select)."
+                )
         if now - last_beat >= HEARTBEAT_S:
             last_beat = now
             left = int(deadline - now)
@@ -758,20 +785,53 @@ def choose_strategy(
     }
 
 
-def compare_feed(page, catcher, host: str, max_pages: int = 3) -> dict:
+def compare_feed(
+    page,
+    catcher,
+    host: str,
+    max_pages: int = 3,
+    *,
+    start_page: int = 0,
+    fetch_page: Callable[[int], tuple[list[dict], Any, int]] | None = None,
+) -> dict:
+    """Sample the account-wide feed starting at the winning strategy page index.
+
+    Counts only pages that returned clips. A leading empty page 0 does not
+    abort the rest of the sample when page 1 is the real start.
+    """
     all_ids: list[str] = []
     has_more = None
-    for page_n in range(0, max_pages):
-        clips, has_more, status = fetch_page_clips(page, catcher, feed_url(host, page_n))
-        if status != 200 or not clips:
+    pages_with_clips = 0
+    page_n = start_page
+    attempts = 0
+    extra = 1 if start_page == 0 else 0
+    max_attempts = max_pages + extra
+
+    def _fetch(n: int) -> tuple[list[dict], Any, int]:
+        if fetch_page is not None:
+            return fetch_page(n)
+        return fetch_page_clips(page, catcher, feed_url(host, n))
+
+    while attempts < max_attempts and pages_with_clips < max_pages:
+        clips, has_more, status = _fetch(page_n)
+        attempts += 1
+        if status != 200:
             break
+        if not clips:
+            if page_n == 0 and pages_with_clips == 0:
+                page_n += 1
+                continue
+            break
+        pages_with_clips += 1
         for c in clips:
             all_ids.append(c["id"])
         if has_more is False:
             break
-        page.wait_for_timeout(int(PAGE_DELAY_S * 1000))
+        page_n += 1
+        if fetch_page is None:
+            page.wait_for_timeout(int(PAGE_DELAY_S * 1000))
     return {
-        "pages_sampled": max_pages,
+        "pages_sampled": pages_with_clips,
         "sample_count": len(set(all_ids)),
         "has_more": has_more,
         "note": "account-wide likes, not the download source",
@@ -856,13 +916,14 @@ def _cmd_probe_body(args, paths: dict[str, Path], profile: Path, workspace_id: s
 
         if not workspace_id:
             url_wid = workspace_id_from_browser_url(_page_url(page))
-            if url_wid:
-                workspace_id = url_wid
+            workspace_id, reason = resolve_probe_workspace(
+                None,
+                url_wid,
+                bool(getattr(args, "wait_workspace", False)),
+            )
+            if reason == "url":
                 log(f"Using workspace from current URL: {workspace_id}")
-            elif len(workspaces) == 1:
-                workspace_id = workspaces[0]["id"]
-                log(f"Using the only named workspace: {workspace_id}")
-            elif getattr(args, "wait_workspace", False):
+            elif reason == "wait":
                 workspace_id, workspaces = wait_for_workspace_id(
                     page, catcher, host, workspaces, WORKSPACE_WAIT_S
                 )
@@ -871,7 +932,6 @@ def _cmd_probe_body(args, paths: dict[str, Path], profile: Path, workspace_id: s
                     {"collected_at": utc_now(), "host": host, "workspaces": workspaces},
                 )
             else:
-                workspace_id = "main"
                 log("Using main library likes (not a named workspace). Paging now.")
 
         if not workspace_id:
@@ -957,7 +1017,7 @@ def _cmd_probe_body(args, paths: dict[str, Path], profile: Path, workspace_id: s
         )
 
         if args.compare_feed:
-            feed_info = compare_feed(page, catcher, host)
+            feed_info = compare_feed(page, catcher, host, start_page=start_page)
             log(
                 f"Feed comparison (account-wide, sample): "
                 f"{feed_info['sample_count']} unique, has_more={feed_info['has_more']}"
@@ -996,7 +1056,7 @@ def _cmd_probe_body(args, paths: dict[str, Path], profile: Path, workspace_id: s
         "tracks": all_tracks,
     }
     atomic_write_json(paths["manifest"], manifest)
-    if paths["checkpoint"].exists() and stopped in {"empty_page", "has_more_false", "no_new_ids", "repeated_page"}:
+    if paths["checkpoint"].exists() and stopped in CLEAN_PROBE_STOPS:
         paths["checkpoint"].unlink()
 
     log(
@@ -1007,9 +1067,13 @@ def _cmd_probe_body(args, paths: dict[str, Path], profile: Path, workspace_id: s
         log(f"First: {summary['first_title']}")
         log(f"Last:  {summary['last_title']}")
     log(f"Wrote {paths['manifest']}")
-    if abs(gap) > 50:
-        log("Count is not near 3500. Inspect the manifest before downloading.")
-        return 3
+    rc = probe_exit_code(stopped, gap)
+    if rc != 0:
+        if stopped not in CLEAN_PROBE_STOPS:
+            log(f"Probe did not stop cleanly (stopped={stopped!r}). Inspect the manifest.")
+        else:
+            log("Count is not near expected. Inspect the manifest before downloading.")
+        return rc
     log("Count is in range. Next: python suno_liked.py download --max 10")
     return 0
 

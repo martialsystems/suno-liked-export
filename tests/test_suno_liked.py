@@ -345,5 +345,91 @@ class TrackShapeTests(unittest.TestCase):
         self.assertFalse(track["liked"])
 
 
+class ProbeWorkspaceTests(unittest.TestCase):
+    def test_defaults_to_main(self):
+        wid, reason = sl.resolve_probe_workspace(None, None, False)
+        self.assertEqual(wid, "main")
+        self.assertEqual(reason, "default")
+
+    def test_does_not_auto_select_named(self):
+        # Even if project/me listed a single workspace, default stays main.
+        wid, reason = sl.resolve_probe_workspace(None, None, False)
+        self.assertEqual((wid, reason), ("main", "default"))
+
+    def test_cli_wins(self):
+        wid, reason = sl.resolve_probe_workspace("abc-123", "from-url", False)
+        self.assertEqual((wid, reason), ("abc-123", "cli"))
+
+    def test_url_wid(self):
+        wid, reason = sl.resolve_probe_workspace(None, "from-url", False)
+        self.assertEqual((wid, reason), ("from-url", "url"))
+
+    def test_wait_leaves_unset(self):
+        wid, reason = sl.resolve_probe_workspace(None, None, True)
+        self.assertIsNone(wid)
+        self.assertEqual(reason, "wait")
+
+
+class ProbeExitTests(unittest.TestCase):
+    def test_clean_stop_in_range(self):
+        for reason in sl.CLEAN_PROBE_STOPS:
+            self.assertEqual(sl.probe_exit_code(reason, sl.PAGE_SIZE - 1), 0)
+
+    def test_short_count_nonzero(self):
+        self.assertNotEqual(sl.probe_exit_code("empty_page", sl.PAGE_SIZE), 0)
+        self.assertNotEqual(sl.probe_exit_code("empty_page", -sl.PAGE_SIZE), 0)
+
+    def test_unclean_stop_nonzero(self):
+        self.assertNotEqual(sl.probe_exit_code("http_500", 0), 0)
+        self.assertNotEqual(sl.probe_exit_code("no_token", 0), 0)
+        self.assertNotEqual(sl.probe_exit_code(None, 0), 0)
+        self.assertNotEqual(sl.probe_exit_code("http_404", sl.PAGE_SIZE - 1), 0)
+
+
+class CompareFeedTests(unittest.TestCase):
+    def test_starts_at_strategy_page_and_counts_clip_pages(self):
+        fetched = []
+
+        def fetch(n):
+            fetched.append(n)
+            if n == 1:
+                return ([{"id": "a"}, {"id": "b"}], True, 200)
+            if n == 2:
+                return ([{"id": "c"}], False, 200)
+            return ([], True, 200)
+
+        out = sl.compare_feed(
+            None, None, "https://example", max_pages=3, start_page=1, fetch_page=fetch
+        )
+        self.assertEqual(fetched, [1, 2])
+        self.assertEqual(out["pages_sampled"], 2)
+        self.assertEqual(out["sample_count"], 3)
+        self.assertIs(out["has_more"], False)
+
+    def test_leading_empty_page0_does_not_abort_sample(self):
+        fetched = []
+
+        def fetch(n):
+            fetched.append(n)
+            if n == 0:
+                return ([], True, 200)
+            if n == 1:
+                return ([{"id": "a"}], True, 200)
+            if n == 2:
+                return ([{"id": "b"}], True, 200)
+            if n == 3:
+                return ([{"id": "c"}], False, 200)
+            return ([], False, 200)
+
+        out = sl.compare_feed(
+            None, None, "https://example", max_pages=3, start_page=0, fetch_page=fetch
+        )
+        self.assertEqual(fetched[0], 0)
+        self.assertIn(1, fetched)
+        self.assertGreaterEqual(out["pages_sampled"], 2)
+        self.assertEqual(out["sample_count"], 3)
+        self.assertEqual(out["pages_sampled"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()
