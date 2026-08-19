@@ -330,7 +330,7 @@ def library_index(library: Path) -> dict[str, Path]:
     for path in library.iterdir():
         if not path.is_file():
             continue
-        if path.name.startswith("._") or path.name.startswith("_"):
+        if path.name.startswith("._") or path.name == "_manifest.json":
             continue
         if path.suffix.lower() not in {".mp3", ".m4a", ".wav", ".ogg"}:
             continue
@@ -1148,14 +1148,19 @@ def cmd_download(args) -> int:
                     break
             if result != "ok" and ctx is not None:
                 # Last resort: browser context request (same cookies as the site).
-                try:
-                    url = fallback_audio_url(cid, track.get("audio_url"))[0]
-                    resp = ctx.request.get(url, timeout=180_000)
-                    if resp.status == 200 and len(resp.body()) >= TINY_BYTES:
-                        dest.write_bytes(resp.body())
-                        result = "ok"
-                except Exception as exc:
-                    result = f"browser:{exc}"
+                last_err = result
+                for url in fallback_audio_url(cid, track.get("audio_url")):
+                    try:
+                        resp = ctx.request.get(url, timeout=180_000)
+                        if resp.status == 200 and len(resp.body()) >= TINY_BYTES:
+                            dest.write_bytes(resp.body())
+                            result = "ok"
+                            break
+                        last_err = f"browser_http_{resp.status}"
+                    except Exception as exc:
+                        last_err = f"browser:{exc}"
+                if result != "ok":
+                    result = last_err
 
             if result != "ok":
                 fail += 1
