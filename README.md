@@ -15,7 +15,7 @@
 | **Publisher** | Martial Systems LLC |
 | **Support** | martialsys@gmail.com · [Ko-fi](https://ko-fi.com/martialgames) |
 | **Web** | https://martialsys.net/ |
-| **License** | MIT: see [LICENSE](LICENSE) |
+| **License** | MIT + NO CLAUDE License (MITNC-1.0): see [LICENSE](LICENSE) |
 
 Consider [donating](https://ko-fi.com/martialgames) to help keep these repos free and open-source.
 
